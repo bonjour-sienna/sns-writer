@@ -25,9 +25,9 @@ export function GenerateForm({ disabled, onSubmit }: Props) {
 
   const platformValue = (platform || undefined) as Platform | undefined;
   const suggestions = useSuggestions({ platform: platformValue, tone });
-  const refreshSuggestions = (p = platformValue) => suggestions.refresh({ platform: p, tone });
+  // 추천 주제는 "다른 주제" 버튼을 누를 때만 바뀐다 (그때 선택된 플랫폼·톤에 맞춰 추천)
+  const refreshSuggestions = () => suggestions.refresh({ platform: platformValue, tone });
 
-  // 추천 주제는 생성이 끝나도 그대로 둔다 (바꾸려면 "다른 주제" 버튼 또는 플랫폼 변경)
   async function submit(t: string) {
     await onSubmit({ topic: t, tone, platform: platformValue });
   }
@@ -104,11 +104,7 @@ export function GenerateForm({ disabled, onSubmit }: Props) {
             <button
               key={opt.value}
               type="button"
-              onClick={() => {
-                if (opt.value === platform) return;
-                setPlatform(opt.value);
-                refreshSuggestions((opt.value || undefined) as Platform | undefined); // 플랫폼에 맞는 주제로 다시 추천
-              }}
+              onClick={() => setPlatform(opt.value)}
               className={`rounded-lg border px-2 py-2 text-sm transition ${
                 platform === opt.value
                   ? "border-violet-500 bg-violet-50 font-semibold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300"

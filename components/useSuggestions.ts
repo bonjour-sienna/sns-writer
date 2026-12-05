@@ -35,7 +35,7 @@ export function useSuggestions(initial: Options) {
     }
   }, []);
 
-  /** 이벤트 핸들러에서 호출: 플랫폼 변경, "다른 주제" 버튼 */
+  /** 이벤트 핸들러에서 호출: "다른 주제" 버튼 */
   const refresh = useCallback(
     (opts: Options) => {
       setLoading(true);
