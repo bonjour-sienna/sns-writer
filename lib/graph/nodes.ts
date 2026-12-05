@@ -1,9 +1,15 @@
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
 import * as z from "zod";
 
-import { getFastModel, getWriterModel } from "../models";
+import { getFastModel, getReviewerModel, getWriterModel } from "../models";
 import { MAX_REVISIONS, PASS_SCORE } from "./config";
-import { PLATFORM_RULES, REVIEWER_PROMPT, ROUTER_PROMPT, WRITER_PROMPTS } from "./prompts";
+import {
+  PLATFORM_REVIEWER_PROMPTS,
+  PLATFORM_RULES,
+  ROUTER_PROMPT,
+  STYLE_REVIEWER_PROMPT,
+  WRITER_PROMPTS,
+} from "./prompts";
 import { PLATFORMS, type Platform, type State, type Update } from "./state";
 
 /* ───────────────────────── router ───────────────────────── */
@@ -60,43 +66,86 @@ export const blogWriter = makeWriter("blog");
 export const instaWriter = makeWriter("instagram");
 export const linkedinWriter = makeWriter("linkedin");
 
-/* ───────────────────────── reviewer ───────────────────────── */
+/* ───────────────────────── reviewers ───────────────────────── */
 
 const ReviewSchema = z.object({
   score: z.number().int().describe("1~10 사이 정수 점수"),
-  feedback: z.string().describe("다음 버전에서 고칠 점 (구체적인 지시문 2~4개)"),
+  feedback: z.string().describe("다음 버전에서 고칠 점 (구체적인 지시문 1~4개)"),
 });
 
-export async function reviewer(state: State): Promise<Update> {
-  const llm = getFastModel().withStructuredOutput(ReviewSchema, { method: "jsonSchema" });
-  const review = await llm.invoke([
-    new SystemMessage(REVIEWER_PROMPT),
-    new HumanMessage(
+async function review(systemPrompt: string, userPrompt: string) {
+  const llm = getReviewerModel().withStructuredOutput(ReviewSchema, { method: "jsonSchema" });
+  const result = await llm.invoke([new SystemMessage(systemPrompt), new HumanMessage(userPrompt)]);
+  return {
+    score: Math.min(10, Math.max(1, Math.round(result.score))),
+    feedback: result.feedback,
+  };
+}
+
+/** 플랫폼별 검토자 노드를 만드는 팩토리: 그 플랫폼의 작성 규칙과 독자 관점에서 채점한다 */
+function makePlatformReviewer(platform: Platform) {
+  return async function platformReviewer(state: State): Promise<Update> {
+    const { score, feedback } = await review(
+      PLATFORM_REVIEWER_PROMPTS[platform],
       [
         `주제: ${state.topic}`,
-        `요청 톤: ${state.tone}`,
-        `\n--- 작성 규칙 ---\n${PLATFORM_RULES[state.platform ?? "blog"]}`,
+        `\n--- 작성 규칙 ---\n${PLATFORM_RULES[platform]}`,
         `\n--- 초안 (${state.draft.length}자) ---\n${state.draft}`,
       ].join("\n"),
-    ),
-  ]);
-  const score = Math.min(10, Math.max(1, Math.round(review.score)));
+    );
+    return {
+      platformScore: score,
+      platformFeedback: feedback,
+      trace: [{ node: `${platform}_reviewer`, note: `${score}점 — ${feedback}` }],
+    };
+  };
+}
 
+export const blogReviewer = makePlatformReviewer("blog");
+export const instaReviewer = makePlatformReviewer("instagram");
+export const linkedinReviewer = makePlatformReviewer("linkedin");
+
+/** 공통 문체 검토자: 플랫폼과 무관하게 AI스러운 단어·말투와 요청 톤을 본다 */
+export async function styleReviewer(state: State): Promise<Update> {
+  const { score, feedback } = await review(
+    STYLE_REVIEWER_PROMPT,
+    [
+      `요청 톤: ${state.tone}`,
+      `\n--- 작성 규칙 (지켜야 하는 조건, 평가 대상 아님) ---\n${PLATFORM_RULES[state.platform ?? "blog"]}`,
+      `\n--- 초안 ---\n${state.draft}`,
+    ].join("\n"),
+  );
+  return {
+    styleScore: score,
+    styleFeedback: feedback,
+    trace: [{ node: "style_reviewer", note: `${score}점 — ${feedback}` }],
+  };
+}
+
+/** 두 검토 결과를 합친다. 둘 다 기준을 넘어야 통과이므로 종합 점수는 둘 중 낮은 점수다. */
+export function reviewMerge(state: State): Update {
+  const score = Math.min(state.platformScore, state.styleScore);
+  const feedback = `[플랫폼 검토 ${state.platformScore}/10]\n${state.platformFeedback}\n\n[문체 검토 ${state.styleScore}/10]\n${state.styleFeedback}`;
   // 동점이면 피드백을 더 많이 반영한 최신 초안을 택한다
   const isBest = score >= state.bestScore;
 
   return {
     score,
-    feedback: review.feedback,
-    ...(isBest ? { bestDraft: state.draft, bestScore: score, bestFeedback: review.feedback } : {}),
+    feedback,
+    ...(isBest ? { bestDraft: state.draft, bestScore: score, bestFeedback: feedback } : {}),
     // 피드백을 사람(편집자) 메시지로 쌓아두면 다음 writer가 이를 보고 고쳐 쓴다
     messages: [
       new HumanMessage({
-        content: `[검토 결과: ${score}/10]\n${review.feedback}\n\n위 피드백을 반영해 개선된 전체 본문을 다시 써 주세요.`,
+        content: `${feedback}\n\n두 검토의 피드백을 모두 반영해 개선된 전체 본문을 다시 써 주세요.`,
         name: "reviewer",
       }),
     ],
-    trace: [{ node: "reviewer", note: `${score}점 — ${review.feedback}` }],
+    trace: [
+      {
+        node: "review_merge",
+        note: `종합 ${score}점 (플랫폼 ${state.platformScore}점 · 문체 ${state.styleScore}점 중 낮은 점수)`,
+      },
+    ],
   };
 }
 

@@ -9,7 +9,11 @@ export const NODE_LABEL: Record<string, string> = {
   blog_writer: "블로그 작성자",
   instagram_writer: "인스타그램 작성자",
   linkedin_writer: "링크드인 작성자",
-  reviewer: "검토자",
+  blog_reviewer: "블로그 검토자",
+  instagram_reviewer: "인스타그램 검토자",
+  linkedin_reviewer: "링크드인 검토자",
+  style_reviewer: "문체 검토자 · AI 말투 점검",
+  review_merge: "검토 종합",
   finalize: "마무리",
 };
 

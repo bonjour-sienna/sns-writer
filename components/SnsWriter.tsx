@@ -81,8 +81,8 @@ export function SnsWriter({ passScore, maxRevisions }: { passScore: number; maxR
       <div className="space-y-6">
         <GenerateForm disabled={running} onSubmit={generate} />
         <p className="px-1 text-xs leading-relaxed text-zinc-500">
-          검토 점수가 <b>{passScore}점</b> 이상이면 통과합니다. 미달이면 피드백을 반영해 다시 쓰고,
-          최대 <b>{maxRevisions}회</b>까지만 반복합니다.
+          플랫폼 검토와 문체(AI 말투) 검토 점수가 모두 <b>{passScore}점</b> 이상이면 통과합니다. 미달이면
+          피드백을 반영해 다시 쓰고, 최대 <b>{maxRevisions}회</b>까지만 반복합니다.
         </p>
       </div>
 

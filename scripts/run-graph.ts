@@ -33,12 +33,14 @@ async function main() {
   const messages = final.messages as { name?: string }[];
   const trace = final.trace as { node: string }[];
   const writerRuns = trace.filter((t) => t.node.endsWith("_writer")).length;
-  const reviewerRuns = trace.filter((t) => t.node === "reviewer").length;
+  const reviewerRuns = trace.filter((t) => t.node === "review_merge").length; // 피드백 메시지는 review_merge가 한 번씩 쌓는다
 
   console.log("\n──────── 최종 결과 ────────");
   console.log(final.draft);
   console.log("\n──────── 검증 ────────");
-  console.log(`platform=${final.platform} score=${final.score} passed=${final.passed}`);
+  console.log(
+    `platform=${final.platform} score=${final.score} (플랫폼 ${final.platformScore} · 문체 ${final.styleScore}) passed=${final.passed}`,
+  );
   console.log(`revision(합산 리듀서)=${final.revision}  writer 실행=${writerRuns}`);
   console.log(
     `messages(메시지 리듀서)=${messages.length}  기대값=1(요청)+${writerRuns}+${reviewerRuns}=${1 + writerRuns + reviewerRuns}`,

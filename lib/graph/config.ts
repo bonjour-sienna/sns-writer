@@ -18,12 +18,16 @@ export const MAX_REVISIONS = intEnv("MAX_REVISIONS", 3);
 
 /**
  * LangGraph 프레임워크 차원의 안전장치 (노드 실행 총 횟수 상한).
- * 정상 실행은 router + (writer + reviewer) × MAX_REVISIONS + finalize 를 넘지 않으므로 거기에 여유분만 더한다.
+ * 정상 실행은 router + (writer + 검토 2개 병렬 + review_merge) × MAX_REVISIONS + finalize, 즉 3 × MAX_REVISIONS + 2 단계를
+ * 넘지 않으므로 거기에 여유분만 더한다.
  */
-export const RECURSION_LIMIT = 2 * MAX_REVISIONS + 2 + 3;
+export const RECURSION_LIMIT = 3 * MAX_REVISIONS + 2 + 3;
 
 /** 글을 쓰는 모델 */
 export const WRITER_MODEL = process.env.WRITER_MODEL?.trim() || "claude-sonnet-5-5";
 
-/** 분류(router)와 검토(reviewer)에 쓰는 가볍고 빠른 모델 */
+/** 검토하는 모델. 글의 약점을 짚으려면 쓰는 모델 못지않게 잘 읽어야 하므로 기본값은 writer와 같다. */
+export const REVIEWER_MODEL = process.env.REVIEWER_MODEL?.trim() || WRITER_MODEL;
+
+/** 분류(router)와 추천 주제에 쓰는 가볍고 빠른 모델 */
 export const FAST_MODEL = process.env.FAST_MODEL?.trim() || "claude-haiku-5-5";

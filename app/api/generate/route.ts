@@ -3,14 +3,31 @@ import { RECURSION_LIMIT } from "@/lib/graph/config";
 import { graph } from "@/lib/graph/graph";
 import { GenerateRequest, toGraphInput } from "@/lib/graph/input";
 import type { State, TraceEntry } from "@/lib/graph/state";
+import { checkRateLimit, clientIp, formatWait } from "@/lib/rate-limit";
 
 /** 노드가 반환하는 업데이트 중 UI에 필요한 부분 (우리 노드는 Overwrite를 쓰지 않음) */
-type NodeUpdate = { trace?: TraceEntry[]; revision?: number; score?: number; draft?: string };
+type NodeUpdate = {
+  trace?: TraceEntry[];
+  revision?: number;
+  score?: number;
+  platformScore?: number;
+  styleScore?: number;
+  draft?: string;
+};
 
 // 글 작성 + 검토가 최대 3회 반복될 수 있으므로 넉넉하게 (Vercel 함수 실행 시간 상한, 초)
 export const maxDuration = 120;
 
 export async function POST(req: Request) {
+  // 누구나 호출할 수 있는 공개 API이므로 IP별로 호출 횟수를 제한한다
+  const limit = checkRateLimit("generate", clientIp(req));
+  if (!limit.ok) {
+    return Response.json(
+      { error: `요청이 너무 많습니다. ${formatWait(limit.retryAfter)} 뒤에 다시 시도해 주세요.` },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+    );
+  }
+
   const parsed = GenerateRequest.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
     return Response.json(
@@ -52,7 +69,7 @@ export async function POST(req: Request) {
               node,
               trace: update?.trace ?? [],
               revision,
-              score: update?.score,
+              score: update?.score ?? update?.platformScore ?? update?.styleScore,
               draft: update?.draft,
             });
           }

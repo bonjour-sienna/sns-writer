@@ -6,7 +6,8 @@ import { NODE_LABEL } from "./labels";
 type NodeEvent = Extract<StreamEvent, { type: "node" }>;
 
 function dotColor(node: string) {
-  if (node === "reviewer") return "bg-amber-500";
+  if (node.endsWith("_reviewer")) return "bg-amber-500";
+  if (node === "review_merge") return "bg-orange-500";
   if (node === "finalize") return "bg-emerald-500";
   if (node === "router") return "bg-sky-500";
   return "bg-violet-500";

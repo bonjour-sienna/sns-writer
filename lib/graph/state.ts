@@ -29,6 +29,14 @@ export const SnsState = new StateSchema({
 
   // 결과 (덮어쓰기)
   draft: z.string().default(""),
+
+  // 두 검토자가 같은 단계에서 동시에 실행되므로 각자 자기 필드에만 쓴다
+  platformScore: z.number().default(0),
+  platformFeedback: z.string().default(""),
+  styleScore: z.number().default(0),
+  styleFeedback: z.string().default(""),
+
+  // review_merge가 두 검토를 합친 결과 (score = 둘 중 낮은 점수)
   score: z.number().default(0),
   feedback: z.string().default(""),
   passed: z.boolean().default(false),

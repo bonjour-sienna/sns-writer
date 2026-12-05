@@ -48,8 +48,10 @@ export function ResultCard({ result, maxRevisions }: { result: Result; maxRevisi
       </div>
 
       {!result.passed && result.feedback && (
-        <p className="mt-3 text-xs text-zinc-500">
-          <b>이 초안의 검토 의견:</b> {result.feedback}
+        <p className="mt-3 text-xs whitespace-pre-wrap text-zinc-500">
+          <b>이 초안의 검토 의견</b>
+          {"\n"}
+          {result.feedback}
         </p>
       )}
 

@@ -1,7 +1,18 @@
 import { END, START, StateGraph } from "@langchain/langgraph";
 
 import { MAX_REVISIONS, PASS_SCORE } from "./config";
-import { blogWriter, finalize, instaWriter, linkedinWriter, reviewer, router } from "./nodes";
+import {
+  blogReviewer,
+  blogWriter,
+  finalize,
+  instaReviewer,
+  instaWriter,
+  linkedinReviewer,
+  linkedinWriter,
+  reviewMerge,
+  router,
+  styleReviewer,
+} from "./nodes";
 import { SnsState, type Platform, type State } from "./state";
 
 const WRITER_BY_PLATFORM = {
@@ -27,7 +38,11 @@ export const graph = new StateGraph(SnsState)
   .addNode("blog_writer", blogWriter)
   .addNode("instagram_writer", instaWriter)
   .addNode("linkedin_writer", linkedinWriter)
-  .addNode("reviewer", reviewer)
+  .addNode("blog_reviewer", blogReviewer)
+  .addNode("instagram_reviewer", instaReviewer)
+  .addNode("linkedin_reviewer", linkedinReviewer)
+  .addNode("style_reviewer", styleReviewer)
+  .addNode("review_merge", reviewMerge)
   .addNode("finalize", finalize)
 
   .addEdge(START, "router")
@@ -36,10 +51,22 @@ export const graph = new StateGraph(SnsState)
     "instagram_writer",
     "linkedin_writer",
   ])
-  .addEdge("blog_writer", "reviewer")
-  .addEdge("instagram_writer", "reviewer")
-  .addEdge("linkedin_writer", "reviewer")
-  .addConditionalEdges("reviewer", routeAfterReview, [
+
+  // 병렬 검토: writer 하나에서 엣지 두 개가 나가므로 플랫폼 검토자와 문체 검토자가 같은 단계에서 동시에 실행된다
+  .addEdge("blog_writer", "blog_reviewer")
+  .addEdge("instagram_writer", "instagram_reviewer")
+  .addEdge("linkedin_writer", "linkedin_reviewer")
+  .addEdge("blog_writer", "style_reviewer")
+  .addEdge("instagram_writer", "style_reviewer")
+  .addEdge("linkedin_writer", "style_reviewer")
+
+  // 두 검토자가 같은 단계에서 끝나므로 review_merge는 다음 단계에 한 번만 실행된다
+  .addEdge("blog_reviewer", "review_merge")
+  .addEdge("instagram_reviewer", "review_merge")
+  .addEdge("linkedin_reviewer", "review_merge")
+  .addEdge("style_reviewer", "review_merge")
+
+  .addConditionalEdges("review_merge", routeAfterReview, [
     "finalize",
     "blog_writer",
     "instagram_writer",
