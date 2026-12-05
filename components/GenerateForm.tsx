@@ -27,9 +27,9 @@ export function GenerateForm({ disabled, onSubmit }: Props) {
   const suggestions = useSuggestions({ platform: platformValue, tone });
   const refreshSuggestions = (p = platformValue) => suggestions.refresh({ platform: p, tone });
 
+  // 추천 주제는 생성이 끝나도 그대로 둔다 (바꾸려면 "다른 주제" 버튼 또는 플랫폼 변경)
   async function submit(t: string) {
     await onSubmit({ topic: t, tone, platform: platformValue });
-    refreshSuggestions(); // 글 하나를 다 쓰면 추천 주제도 새로 바뀐다
   }
 
   return (
