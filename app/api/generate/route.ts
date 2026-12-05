@@ -20,10 +20,14 @@ export async function POST(req: Request) {
   }
 
   const encoder = new TextEncoder();
+  // 사용자가 페이지를 떠나 스트림이 취소되면 true. 이후에는 enqueue/close가 예외를 던지므로 건너뛴다.
+  let cancelled = false;
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (event: StreamEvent) =>
+      const send = (event: StreamEvent) => {
+        if (cancelled) return;
         controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      };
 
       try {
         let finalState: State | undefined;
@@ -65,11 +69,22 @@ export async function POST(req: Request) {
           passed: finalState.passed,
         });
       } catch (err) {
+        // 사용자가 떠나서 중단된 경우는 오류가 아니므로 조용히 끝낸다
+        if (cancelled || req.signal.aborted) return;
         console.error(err);
         send({ type: "error", message: toUserMessage(err) });
       } finally {
-        controller.close();
+        if (!cancelled) {
+          try {
+            controller.close();
+          } catch {
+            // 이미 닫힌 스트림
+          }
+        }
       }
+    },
+    cancel() {
+      cancelled = true;
     },
   });
 

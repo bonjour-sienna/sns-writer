@@ -3,7 +3,7 @@ import * as z from "zod";
 
 import { getFastModel, getWriterModel } from "../models";
 import { MAX_REVISIONS, PASS_SCORE } from "./config";
-import { REVIEWER_PROMPT, ROUTER_PROMPT, WRITER_PROMPTS } from "./prompts";
+import { PLATFORM_RULES, REVIEWER_PROMPT, ROUTER_PROMPT, WRITER_PROMPTS } from "./prompts";
 import { PLATFORMS, type Platform, type State, type Update } from "./state";
 
 /* ───────────────────────── router ───────────────────────── */
@@ -72,14 +72,23 @@ export async function reviewer(state: State): Promise<Update> {
   const review = await llm.invoke([
     new SystemMessage(REVIEWER_PROMPT),
     new HumanMessage(
-      `플랫폼: ${state.platform}\n주제: ${state.topic}\n요청 톤: ${state.tone}\n\n--- 초안 ---\n${state.draft}`,
+      [
+        `주제: ${state.topic}`,
+        `요청 톤: ${state.tone}`,
+        `\n--- 작성 규칙 ---\n${PLATFORM_RULES[state.platform ?? "blog"]}`,
+        `\n--- 초안 (${state.draft.length}자) ---\n${state.draft}`,
+      ].join("\n"),
     ),
   ]);
   const score = Math.min(10, Math.max(1, Math.round(review.score)));
 
+  // 동점이면 피드백을 더 많이 반영한 최신 초안을 택한다
+  const isBest = score >= state.bestScore;
+
   return {
     score,
     feedback: review.feedback,
+    ...(isBest ? { bestDraft: state.draft, bestScore: score, bestFeedback: review.feedback } : {}),
     // 피드백을 사람(편집자) 메시지로 쌓아두면 다음 writer가 이를 보고 고쳐 쓴다
     messages: [
       new HumanMessage({
@@ -94,9 +103,36 @@ export async function reviewer(state: State): Promise<Update> {
 /* ───────────────────────── finalize ───────────────────────── */
 
 export function finalize(state: State): Update {
-  const passed = state.score >= PASS_SCORE;
-  const note = passed
-    ? `통과 (${state.score}점, ${state.revision}회 시도)`
-    : `반복 리밋 ${MAX_REVISIONS}회 도달 — 마지막 초안을 결과로 사용 (${state.score}점)`;
-  return { passed, trace: [{ node: "finalize", note }] };
+  if (state.score >= PASS_SCORE) {
+    return {
+      passed: true,
+      trace: [{ node: "finalize", note: `통과 (${state.score}점, ${state.revision}회 시도)` }],
+    };
+  }
+
+  // 리밋 도달: 마지막 초안이 이전 초안보다 점수가 낮으면 가장 점수가 높았던 초안으로 되돌린다
+  if (state.bestScore > state.score) {
+    return {
+      passed: false,
+      draft: state.bestDraft,
+      score: state.bestScore,
+      feedback: state.bestFeedback,
+      trace: [
+        {
+          node: "finalize",
+          note: `반복 리밋 ${MAX_REVISIONS}회 도달 — 마지막 초안(${state.score}점) 대신 가장 점수가 높았던 초안을 결과로 사용 (${state.bestScore}점)`,
+        },
+      ],
+    };
+  }
+
+  return {
+    passed: false,
+    trace: [
+      {
+        node: "finalize",
+        note: `반복 리밋 ${MAX_REVISIONS}회 도달 — 마지막 초안을 결과로 사용 (${state.score}점)`,
+      },
+    ],
+  };
 }

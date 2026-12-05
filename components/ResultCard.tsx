@@ -35,7 +35,7 @@ export function ResultCard({ result, maxRevisions }: { result: Result; maxRevisi
           </span>
         ) : (
           <span
-            title={`최대 ${maxRevisions}회까지만 다시 쓰도록 제한되어 있어 마지막 초안을 결과로 사용했습니다.`}
+            title={`최대 ${maxRevisions}회까지만 쓰도록 제한되어 있어 그중 점수가 가장 높은 초안을 결과로 사용했습니다.`}
             className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
           >
             반복 리밋 도달
@@ -49,7 +49,7 @@ export function ResultCard({ result, maxRevisions }: { result: Result; maxRevisi
 
       {!result.passed && result.feedback && (
         <p className="mt-3 text-xs text-zinc-500">
-          <b>마지막 검토 의견:</b> {result.feedback}
+          <b>이 초안의 검토 의견:</b> {result.feedback}
         </p>
       )}
 

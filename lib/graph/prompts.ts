@@ -10,27 +10,22 @@ const COMMON = `당신은 한국어 SNS 카피라이터입니다.
 결과물은 바로 게시할 수 있는 본문만 출력하세요. 설명, 머리말, "다음은 ~입니다" 같은 문장은 쓰지 마세요.
 검토자의 피드백이 대화에 있다면 그 피드백을 모두 반영해 이전 초안을 개선한 새 버전을 쓰세요.`;
 
-export const WRITER_PROMPTS: Record<Platform, string> = {
-  blog: `${COMMON}
-
-[플랫폼: 블로그]
+/** 플랫폼별 작성 규칙. writer는 이 규칙대로 쓰고, reviewer는 같은 규칙으로 채점한다. */
+export const PLATFORM_RULES: Record<Platform, string> = {
+  blog: `[플랫폼: 블로그]
 - 눈길을 끄는 제목 1줄로 시작
 - 도입 → 소제목(##) 2~4개 → 마무리 요약 구조
 - 전체 800~1200자, 문단은 짧게
 - 독자가 바로 써먹을 수 있는 구체적 정보나 예시 포함`,
 
-  instagram: `${COMMON}
-
-[플랫폼: 인스타그램]
+  instagram: `[플랫폼: 인스타그램]
 - 첫 줄은 스크롤을 멈추게 하는 훅 문장
 - 짧은 문장과 줄바꿈, 이모지를 적절히 사용
 - 본문 300자 이내
 - 마지막에 참여를 유도하는 질문 또는 행동 유도(CTA)
 - 맨 끝에 관련 해시태그 5~10개`,
 
-  linkedin: `${COMMON}
-
-[플랫폼: 링크드인]
+  linkedin: `[플랫폼: 링크드인]
 - 첫 1~2줄에 핵심 인사이트나 반전 있는 주장
 - 개인 경험 또는 사례 → 배운 점 → 독자에게 주는 시사점 구조
 - 전문적이지만 딱딱하지 않은 문체, 이모지는 최소화
@@ -38,12 +33,19 @@ export const WRITER_PROMPTS: Record<Platform, string> = {
 - 해시태그는 3개 이내`,
 };
 
+export const WRITER_PROMPTS: Record<Platform, string> = {
+  blog: `${COMMON}\n\n${PLATFORM_RULES.blog}`,
+  instagram: `${COMMON}\n\n${PLATFORM_RULES.instagram}`,
+  linkedin: `${COMMON}\n\n${PLATFORM_RULES.linkedin}`,
+};
+
 export const REVIEWER_PROMPT = `당신은 깐깐한 SNS 콘텐츠 편집장입니다.
 아래 기준으로 초안을 1~10점으로 평가하세요.
-1. 플랫폼 적합성 (형식, 길이, 해시태그 등 플랫폼 규칙 준수)
+1. 플랫폼 적합성 (함께 주어지는 "작성 규칙"의 형식, 길이, 해시태그 개수 준수)
 2. 주제 충실도
 3. 요청한 톤과의 일치
 4. 가독성과 몰입도 (첫 문장의 힘 포함)
 
 점수 기준: 9~10 = 바로 게시 가능, 7~8 = 좋지만 개선 여지 있음, 6 이하 = 수정 필요.
-feedback에는 다음 버전에서 고쳐야 할 점을 구체적인 지시문 2~4개로 적으세요. 잘한 점은 쓰지 마세요.`;
+feedback에는 다음 버전에서 고쳐야 할 점을 구체적인 지시문 2~4개로 적으세요. 잘한 점은 쓰지 마세요.
+작성 규칙과 어긋나는 지시는 하지 마세요 (예: 규칙이 허용하는 해시태그 개수나 글자 수를 벗어나게 하는 요구).`;

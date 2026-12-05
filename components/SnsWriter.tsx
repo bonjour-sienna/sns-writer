@@ -11,6 +11,9 @@ import { Timeline } from "./Timeline";
 type NodeEvent = Extract<StreamEvent, { type: "node" }>;
 type DoneEvent = Extract<StreamEvent, { type: "done" }>;
 
+const INTERRUPTED_MESSAGE =
+  "글을 완성하기 전에 서버와의 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요.";
+
 export function SnsWriter({ passScore, maxRevisions }: { passScore: number; maxRevisions: number }) {
   const [running, setRunning] = useState(false);
   const [events, setEvents] = useState<NodeEvent[]>([]);
@@ -43,6 +46,7 @@ export function SnsWriter({ passScore, maxRevisions }: { passScore: number; maxR
       // NDJSON 스트림을 한 줄씩 읽는다
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
+      let finished = false; // done 또는 error 이벤트를 받았는지
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -52,13 +56,21 @@ export function SnsWriter({ passScore, maxRevisions }: { passScore: number; maxR
         for (const line of lines) {
           if (!line.trim()) continue;
           const event = JSON.parse(line) as StreamEvent;
-          if (event.type === "node") setEvents((prev) => [...prev, event]);
-          else if (event.type === "done") setResult(event);
-          else setError(event.message);
+          if (event.type === "node") {
+            setEvents((prev) => [...prev, event]);
+          } else {
+            finished = true;
+            if (event.type === "done") setResult(event);
+            else setError(event.message);
+          }
         }
       }
+      // 서버 시간 초과 등으로 결과 없이 스트림만 끝난 경우
+      if (!finished) setError(INTERRUPTED_MESSAGE);
     } catch (err) {
-      if ((err as Error).name !== "AbortError") setError((err as Error).message);
+      if ((err as Error).name === "AbortError") return;
+      // fetch·스트림 읽기 중 연결이 끊기면 브라우저가 TypeError를 던진다
+      setError(err instanceof TypeError ? INTERRUPTED_MESSAGE : (err as Error).message);
     } finally {
       setRunning(false);
     }

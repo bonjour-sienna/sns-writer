@@ -1,7 +1,7 @@
 # SNS 글 작성 도우미 (LangGraph.js + Claude)
 
 주제와 톤을 입력하면 **플랫폼(블로그 / 인스타그램 / 링크드인)별 작성 노드로 분기**해 글을 쓰고,
-**검토 노드**가 점수를 매깁니다. 기준(8점)에 못 미치면 피드백을 반영해 다시 쓰는데, 다시 쓰기는 **최대 3회**까지로 제한합니다.
+**검토 노드**가 점수를 매깁니다. 기준(8점)에 못 미치면 피드백을 반영해 다시 쓰는데, 글쓰기는 **최대 3회**까지로 제한하고, 끝까지 통과하지 못하면 그중 **점수가 가장 높았던 초안**을 결과로 씁니다.
 웹 화면에서 어떤 노드를 거쳤는지 실시간으로 볼 수 있습니다.
 
 LLM이 추천하는 **추천 주제**를 누르면 주제란에 입력되고, "글 생성하기" 버튼으로 작성을 시작합니다. 추천 주제는 페이지를 열 때, 플랫폼을 바꿀 때, 글 하나를 다 썼을 때 새로 바뀝니다.
@@ -26,7 +26,7 @@ flowchart LR
 | **노드 분기** | `router` → 플랫폼별 writer (`addConditionalEdges`), `reviewer` → 다시 쓰기 / 마무리 ([graph.ts](lib/graph/graph.ts)) |
 | **메시지 리듀서** | `messages: MessagesValue`에 `[요청, 초안1, 피드백1, 초안2, …]`가 쌓이고, writer는 이 대화를 보고 고쳐 씀 ([state.ts](lib/graph/state.ts)) |
 | **커스텀 리듀서** | `revision`: 합산 리듀서 (writer가 매번 `1` 반환), `trace`: 배열 이어붙이기 리듀서 |
-| **반복 리밋** | `routeAfterReview`에서 `revision >= MAX_REVISIONS(3)`이면 종료하고, 이중 안전장치로 `recursionLimit: 20`도 설정 |
+| **반복 리밋** | `routeAfterReview`에서 `revision >= MAX_REVISIONS(3)`이면 종료하고, 이중 안전장치로 `recursionLimit`(= `2 × MAX_REVISIONS + 5`)도 설정 |
 | **검토 노드** | `reviewer`가 구조화 출력(JSON Schema)으로 `{score, feedback}`를 반환 ([nodes.ts](lib/graph/nodes.ts)) |
 
 모델: 작성은 `claude-sonnet-5-5`, 라우터와 검토는 `claude-haiku-5-5`가 맡습니다. 환경변수로 바꿀 수 있습니다.

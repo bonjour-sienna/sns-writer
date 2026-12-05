@@ -33,6 +33,11 @@ export const SnsState = new StateSchema({
   feedback: z.string().default(""),
   passed: z.boolean().default(false),
 
+  // 지금까지 가장 높은 점수를 받은 초안 (리밋에 걸리면 마지막 초안 대신 이것을 결과로 쓴다)
+  bestDraft: z.string().default(""),
+  bestScore: z.number().default(0),
+  bestFeedback: z.string().default(""),
+
   // writer가 실행될 때마다 1을 반환 → 합산되어 시도 횟수가 된다
   revision: new ReducedValue(z.number().default(0), {
     inputSchema: z.number(),
