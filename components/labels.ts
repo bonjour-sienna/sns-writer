@@ -12,7 +12,9 @@ export const NODE_LABEL: Record<string, string> = {
   blog_reviewer: "블로그 검토자",
   instagram_reviewer: "인스타그램 검토자",
   linkedin_reviewer: "링크드인 검토자",
-  style_reviewer: "문체 검토자 · AI 말투 점검",
+  blog_style_reviewer: "블로그 문체 검토자 · AI 티·말투 점검",
+  instagram_style_reviewer: "인스타그램 문체 검토자 · AI 티·말투 점검",
+  linkedin_style_reviewer: "링크드인 문체 검토자 · AI 티·말투 점검",
   review_merge: "검토 종합",
   finalize: "마무리",
 };

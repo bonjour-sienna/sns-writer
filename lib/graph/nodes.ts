@@ -3,11 +3,13 @@ import * as z from "zod";
 
 import { getFastModel, getReviewerModel, getWriterModel } from "../models";
 import { MAX_REVISIONS, PASS_SCORE } from "./config";
+import { formatMeasurements, measureDraft } from "./metrics";
 import {
   PLATFORM_REVIEWER_PROMPTS,
   PLATFORM_RULES,
+  PLATFORM_STYLE_REVIEWER_PROMPTS,
   ROUTER_PROMPT,
-  STYLE_REVIEWER_PROMPT,
+  toneGuide,
   WRITER_PROMPTS,
 } from "./prompts";
 import { PLATFORMS, type Platform, type State, type Update } from "./state";
@@ -41,13 +43,19 @@ export async function router(state: State): Promise<Update> {
 
 /* ───────────────────────── writers ───────────────────────── */
 
+/** 작성 프롬프트 뒤에 요청 톤의 작성 지침을 붙인다 */
+function withToneGuide(prompt: string, tone: string) {
+  const guide = toneGuide(tone);
+  return guide ? `${prompt}\n\n[톤: ${tone}]\n${guide}` : prompt;
+}
+
 /** 플랫폼별 writer 노드를 만드는 팩토리 */
 function makeWriter(platform: Platform) {
   return async function writer(state: State): Promise<Update> {
     // state.messages 에는 [최초 요청, 초안1, 피드백1, 초안2, 피드백2 ...] 가 쌓여 있다.
     // 덕분에 재작성할 때 이전 초안과 검토 피드백을 그대로 참고할 수 있다.
     const response = await getWriterModel().invoke([
-      new SystemMessage(WRITER_PROMPTS[platform]),
+      new SystemMessage(withToneGuide(WRITER_PROMPTS[platform], state.tone)),
       ...state.messages,
     ]);
     const draft = response.text.trim();
@@ -70,7 +78,7 @@ export const linkedinWriter = makeWriter("linkedin");
 
 const ReviewSchema = z.object({
   score: z.number().int().describe("1~10 사이 정수 점수"),
-  feedback: z.string().describe("다음 버전에서 고칠 점 (구체적인 지시문 1~4개)"),
+  feedback: z.string().describe("다음 버전에서 고칠 점 (구체적인 지시문 1~4개, 9점 이상이면 빈 문자열)"),
 });
 
 async function review(systemPrompt: string, userPrompt: string) {
@@ -78,25 +86,53 @@ async function review(systemPrompt: string, userPrompt: string) {
   const result = await llm.invoke([new SystemMessage(systemPrompt), new HumanMessage(userPrompt)]);
   return {
     score: Math.min(10, Math.max(1, Math.round(result.score))),
-    feedback: result.feedback,
+    feedback: result.feedback.trim(),
   };
 }
 
-/** 플랫폼별 검토자 노드를 만드는 팩토리: 그 플랫폼의 작성 규칙과 독자 관점에서 채점한다 */
+/** 타임라인 문구: 피드백이 비어 있으면(9점 이상) 점수만 보여준다 */
+function withFeedback(feedback: string) {
+  return feedback ? ` — ${feedback}` : "";
+}
+
+/** 셀 수 있는 규칙(글자 수·개수)을 어기면 플랫폼 점수는 이 값을 넘지 못한다 (= 통과 불가, 다시 쓰기) */
+const RULE_VIOLATION_MAX_SCORE = 7;
+
+/**
+ * 플랫폼별 검토자 노드를 만드는 팩토리: 그 플랫폼의 작성 규칙과 독자 관점에서 채점한다.
+ * 글자 수·개수는 코드로 잰 값을 사실로 넘기고, 기준을 어겼으면 LLM 점수와 상관없이 통과시키지 않는다.
+ */
 function makePlatformReviewer(platform: Platform) {
   return async function platformReviewer(state: State): Promise<Update> {
-    const { score, feedback } = await review(
+    const measurements = measureDraft(platform, state.draft);
+    const violations = measurements.filter((m) => !m.ok);
+
+    const result = await review(
       PLATFORM_REVIEWER_PROMPTS[platform],
       [
         `주제: ${state.topic}`,
         `\n--- 작성 규칙 ---\n${PLATFORM_RULES[platform]}`,
-        `\n--- 초안 (${state.draft.length}자) ---\n${state.draft}`,
+        `\n--- 자동 측정 결과 (코드로 센 정확한 값) ---\n${formatMeasurements(measurements)}`,
+        `\n--- 초안 ---\n${state.draft}`,
       ].join("\n"),
     );
+
+    const capped = violations.length > 0 && result.score > RULE_VIOLATION_MAX_SCORE;
+    const score = capped ? RULE_VIOLATION_MAX_SCORE : result.score;
+    // 측정 결과의 위반 항목은 LLM이 빠뜨려도 피드백에 반드시 들어가게 한다
+    const feedback = violations.length
+      ? `[자동 측정 · 기준 위반]\n${formatMeasurements(violations)}\n\n${result.feedback}`
+      : result.feedback;
+
     return {
       platformScore: score,
       platformFeedback: feedback,
-      trace: [{ node: `${platform}_reviewer`, note: `${score}점 — ${feedback}` }],
+      trace: [
+        {
+          node: `${platform}_reviewer`,
+          note: `${score}점${capped ? ` (검토자 ${result.score}점 → 기준 위반으로 ${RULE_VIOLATION_MAX_SCORE}점 상한)` : ""}${withFeedback(feedback)}`,
+        },
+      ],
     };
   };
 }
@@ -105,27 +141,35 @@ export const blogReviewer = makePlatformReviewer("blog");
 export const instaReviewer = makePlatformReviewer("instagram");
 export const linkedinReviewer = makePlatformReviewer("linkedin");
 
-/** 공통 문체 검토자: 플랫폼과 무관하게 AI스러운 단어·말투와 요청 톤을 본다 */
-export async function styleReviewer(state: State): Promise<Update> {
-  const { score, feedback } = await review(
-    STYLE_REVIEWER_PROMPT,
-    [
-      `요청 톤: ${state.tone}`,
-      `\n--- 작성 규칙 (지켜야 하는 조건, 평가 대상 아님) ---\n${PLATFORM_RULES[state.platform ?? "blog"]}`,
-      `\n--- 초안 ---\n${state.draft}`,
-    ].join("\n"),
-  );
-  return {
-    styleScore: score,
-    styleFeedback: feedback,
-    trace: [{ node: "style_reviewer", note: `${score}점 — ${feedback}` }],
+/** 플랫폼별 문체 검토자 노드를 만드는 팩토리: AI스러운 단어·말투, 그 플랫폼의 말투, 요청 톤을 본다 */
+function makeStyleReviewer(platform: Platform) {
+  return async function styleReviewer(state: State): Promise<Update> {
+    const guide = toneGuide(state.tone);
+    const { score, feedback } = await review(
+      PLATFORM_STYLE_REVIEWER_PROMPTS[platform],
+      [
+        `요청 톤: ${state.tone}`,
+        ...(guide ? [`\n--- 톤 지침 ---\n${guide}`] : []),
+        `\n--- 작성 규칙 (지켜야 하는 조건, 평가 대상 아님) ---\n${PLATFORM_RULES[platform]}`,
+        `\n--- 초안 ---\n${state.draft}`,
+      ].join("\n"),
+    );
+    return {
+      styleScore: score,
+      styleFeedback: feedback,
+      trace: [{ node: `${platform}_style_reviewer`, note: `${score}점${withFeedback(feedback)}` }],
+    };
   };
 }
+
+export const blogStyleReviewer = makeStyleReviewer("blog");
+export const instaStyleReviewer = makeStyleReviewer("instagram");
+export const linkedinStyleReviewer = makeStyleReviewer("linkedin");
 
 /** 두 검토 결과를 합친다. 둘 다 기준을 넘어야 통과이므로 종합 점수는 둘 중 낮은 점수다. */
 export function reviewMerge(state: State): Update {
   const score = Math.min(state.platformScore, state.styleScore);
-  const feedback = `[플랫폼 검토 ${state.platformScore}/10]\n${state.platformFeedback}\n\n[문체 검토 ${state.styleScore}/10]\n${state.styleFeedback}`;
+  const feedback = `[플랫폼 검토 ${state.platformScore}/10]\n${state.platformFeedback || "지적 없음"}\n\n[문체 검토 ${state.styleScore}/10]\n${state.styleFeedback || "지적 없음"}`;
   // 동점이면 피드백을 더 많이 반영한 최신 초안을 택한다
   const isBest = score >= state.bestScore;
 
@@ -136,7 +180,7 @@ export function reviewMerge(state: State): Update {
     // 피드백을 사람(편집자) 메시지로 쌓아두면 다음 writer가 이를 보고 고쳐 쓴다
     messages: [
       new HumanMessage({
-        content: `${feedback}\n\n두 검토의 피드백을 모두 반영해 개선된 전체 본문을 다시 써 주세요.`,
+        content: `${feedback}\n\n직전 초안에서 위에서 지적받은 부분만 고치고, 나머지 문장과 구조는 그대로 둔 전체 본문을 출력해 주세요.`,
         name: "reviewer",
       }),
     ],

@@ -3,15 +3,17 @@ import { END, START, StateGraph } from "@langchain/langgraph";
 import { MAX_REVISIONS, PASS_SCORE } from "./config";
 import {
   blogReviewer,
+  blogStyleReviewer,
   blogWriter,
   finalize,
   instaReviewer,
+  instaStyleReviewer,
   instaWriter,
   linkedinReviewer,
+  linkedinStyleReviewer,
   linkedinWriter,
   reviewMerge,
   router,
-  styleReviewer,
 } from "./nodes";
 import { SnsState, type Platform, type State } from "./state";
 
@@ -41,7 +43,9 @@ export const graph = new StateGraph(SnsState)
   .addNode("blog_reviewer", blogReviewer)
   .addNode("instagram_reviewer", instaReviewer)
   .addNode("linkedin_reviewer", linkedinReviewer)
-  .addNode("style_reviewer", styleReviewer)
+  .addNode("blog_style_reviewer", blogStyleReviewer)
+  .addNode("instagram_style_reviewer", instaStyleReviewer)
+  .addNode("linkedin_style_reviewer", linkedinStyleReviewer)
   .addNode("review_merge", reviewMerge)
   .addNode("finalize", finalize)
 
@@ -52,19 +56,21 @@ export const graph = new StateGraph(SnsState)
     "linkedin_writer",
   ])
 
-  // 병렬 검토: writer 하나에서 엣지 두 개가 나가므로 플랫폼 검토자와 문체 검토자가 같은 단계에서 동시에 실행된다
+  // 병렬 검토: writer 하나에서 엣지 두 개가 나가므로 그 플랫폼의 검토자와 문체 검토자가 같은 단계에서 동시에 실행된다
   .addEdge("blog_writer", "blog_reviewer")
+  .addEdge("blog_writer", "blog_style_reviewer")
   .addEdge("instagram_writer", "instagram_reviewer")
+  .addEdge("instagram_writer", "instagram_style_reviewer")
   .addEdge("linkedin_writer", "linkedin_reviewer")
-  .addEdge("blog_writer", "style_reviewer")
-  .addEdge("instagram_writer", "style_reviewer")
-  .addEdge("linkedin_writer", "style_reviewer")
+  .addEdge("linkedin_writer", "linkedin_style_reviewer")
 
   // 두 검토자가 같은 단계에서 끝나므로 review_merge는 다음 단계에 한 번만 실행된다
   .addEdge("blog_reviewer", "review_merge")
   .addEdge("instagram_reviewer", "review_merge")
   .addEdge("linkedin_reviewer", "review_merge")
-  .addEdge("style_reviewer", "review_merge")
+  .addEdge("blog_style_reviewer", "review_merge")
+  .addEdge("instagram_style_reviewer", "review_merge")
+  .addEdge("linkedin_style_reviewer", "review_merge")
 
   .addConditionalEdges("review_merge", routeAfterReview, [
     "finalize",

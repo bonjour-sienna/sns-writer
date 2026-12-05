@@ -11,7 +11,7 @@ function intEnv(name: string, fallback: number) {
 }
 
 /** 검토 점수가 이 값 이상이면 통과 (점수는 1~10이므로 11 이상이면 절대 통과하지 못한다 → 리밋 테스트용) */
-export const PASS_SCORE = intEnv("PASS_SCORE", 8);
+export const PASS_SCORE = intEnv("PASS_SCORE", 9);
 
 /** writer 노드가 실행될 수 있는 최대 횟수 (최초 작성 + 재작성 포함) */
 export const MAX_REVISIONS = intEnv("MAX_REVISIONS", 5);
