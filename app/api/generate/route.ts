@@ -15,8 +15,8 @@ type NodeUpdate = {
   draft?: string;
 };
 
-// 글 작성 + 검토가 최대 3회 반복될 수 있으므로 넉넉하게 (Vercel 함수 실행 시간 상한, 초)
-export const maxDuration = 120;
+// Vercel 함수 실행 시간 상한(초). 작성 + 검토가 최대 5회 반복되면 블로그 기준 약 110초가 걸려서 넉넉하게 잡는다.
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
   // 누구나 호출할 수 있는 공개 API이므로 IP별로 호출 횟수를 제한한다
@@ -121,6 +121,9 @@ function toUserMessage(err: unknown) {
   if (status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
   if (status && status >= 500) return "Claude API가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해 주세요.";
   if (name === "GraphRecursionError") return "그래프 실행 횟수 상한에 도달해 중단했습니다.";
+  // 모델이 토큰 한도에 걸리는 등으로 검토 결과(JSON)를 끝까지 쓰지 못한 경우
+  if ((err as { lc_error_code?: string })?.lc_error_code === "OUTPUT_PARSING_FAILURE")
+    return "검토 결과를 읽지 못했습니다. 다시 시도해 주세요.";
   if (name === "AbortError") return "요청이 취소되었습니다.";
   return "글을 생성하는 중 오류가 발생했습니다.";
 }

@@ -14,7 +14,7 @@ function intEnv(name: string, fallback: number) {
 export const PASS_SCORE = intEnv("PASS_SCORE", 8);
 
 /** writer 노드가 실행될 수 있는 최대 횟수 (최초 작성 + 재작성 포함) */
-export const MAX_REVISIONS = intEnv("MAX_REVISIONS", 3);
+export const MAX_REVISIONS = intEnv("MAX_REVISIONS", 5);
 
 /**
  * LangGraph 프레임워크 차원의 안전장치 (노드 실행 총 횟수 상한).

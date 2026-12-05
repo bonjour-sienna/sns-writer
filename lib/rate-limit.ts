@@ -12,7 +12,7 @@ const DAY = 24 * 60 * MINUTE;
 
 /** 엔드포인트별 제한. 한 IP가 모든 규칙을 만족해야 통과한다. */
 export const RATE_LIMITS = {
-  // 글 생성 1회 = LLM 호출 최대 10회 (라우터 1 + (작성 1 + 검토 2) × 3)
+  // 글 생성 1회 = LLM 호출 최대 16회 (라우터 1 + (작성 1 + 검토 2) × MAX_REVISIONS 5)
   generate: [
     { limit: 5, windowMs: MINUTE },
     { limit: 20, windowMs: DAY },

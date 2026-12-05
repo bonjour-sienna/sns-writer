@@ -1,7 +1,7 @@
 # SNS 글 작성 도우미 (LangGraph.js + Claude)
 
 주제와 톤을 입력하면 **플랫폼(블로그 / 인스타그램 / 링크드인)별 작성 노드로 분기**해 글을 쓰고,
-**플랫폼별 검토자**와 **공통 문체 검토자**(AI스러운 단어·말투 점검)가 동시에 점수를 매깁니다. 두 점수 중 하나라도 기준(8점)에 못 미치면 피드백을 반영해 다시 쓰는데, 글쓰기는 **최대 3회**까지로 제한하고, 끝까지 통과하지 못하면 그중 **점수가 가장 높았던 초안**을 결과로 씁니다.
+**플랫폼별 검토자**와 **공통 문체 검토자**(AI스러운 단어·말투 점검)가 동시에 점수를 매깁니다. 두 점수 중 하나라도 기준(8점)에 못 미치면 피드백을 반영해 다시 쓰는데, 글쓰기는 **최대 5회**까지로 제한하고, 끝까지 통과하지 못하면 그중 **점수가 가장 높았던 초안**을 결과로 씁니다.
 웹 화면에서 어떤 노드를 거쳤는지 실시간으로 볼 수 있습니다.
 
 LLM이 추천하는 **추천 주제**를 누르면 주제란에 입력되고, "글 생성하기" 버튼으로 작성을 시작합니다. 추천 주제는 페이지를 열 때 한 번 받아오고, 그 뒤에는 "다른 주제" 버튼을 누를 때만 (선택된 플랫폼·톤에 맞춰) 바뀝니다.
@@ -18,7 +18,7 @@ flowchart LR
     instagram_writer --> instagram_reviewer & style_reviewer
     linkedin_writer --> linkedin_reviewer & style_reviewer
     blog_reviewer & instagram_reviewer & linkedin_reviewer & style_reviewer --> review_merge
-    review_merge -- "score < 8 && revision < 3" --> blog_writer & instagram_writer & linkedin_writer
+    review_merge -- "score < 8 && revision < 5" --> blog_writer & instagram_writer & linkedin_writer
     review_merge -- "통과 또는 리밋 도달" --> finalize --> END((END))
 ```
 
@@ -28,7 +28,7 @@ flowchart LR
 | **병렬 실행** | writer에서 엣지 두 개가 나가 플랫폼별 검토자와 `style_reviewer`가 같은 단계에서 동시에 실행되고, `review_merge`가 두 결과를 합침 (종합 점수 = 둘 중 낮은 점수) |
 | **메시지 리듀서** | `messages: MessagesValue`에 `[요청, 초안1, 피드백1, 초안2, …]`가 쌓이고, writer는 이 대화를 보고 고쳐 씀 ([state.ts](lib/graph/state.ts)) |
 | **커스텀 리듀서** | `revision`: 합산 리듀서 (writer가 매번 `1` 반환), `trace`: 배열 이어붙이기 리듀서 |
-| **반복 리밋** | `routeAfterReview`에서 `revision >= MAX_REVISIONS(3)`이면 종료하고, 이중 안전장치로 `recursionLimit`(= `3 × MAX_REVISIONS + 5`)도 설정 |
+| **반복 리밋** | `routeAfterReview`에서 `revision >= MAX_REVISIONS(5)`이면 종료하고, 이중 안전장치로 `recursionLimit`(= `3 × MAX_REVISIONS + 5`)도 설정 |
 | **검토 노드** | 플랫폼별 검토자 3개(작성 규칙·주제 충실도·플랫폼 독자 관점)와 공통 문체 검토자 1개(AI스러운 단어·말투, 요청 톤)가 구조화 출력(JSON Schema)으로 `{score, feedback}`를 반환 ([nodes.ts](lib/graph/nodes.ts)) |
 
 모델: 작성과 검토는 `claude-sonnet-5-5`, 라우터와 추천 주제는 `claude-haiku-5-5`가 맡습니다. 환경변수(`WRITER_MODEL`, `REVIEWER_MODEL`, `FAST_MODEL`)로 바꿀 수 있습니다.
@@ -64,7 +64,7 @@ npm run dev                        # http://localhost:3000
 ```bash
 npx tsx --env-file=.env.local scripts/run-graph.ts "주니어 개발자의 첫 코드 리뷰" linkedin 전문적인
 
-# 반복 리밋 확인: 절대 통과할 수 없는 기준을 주면 writer가 정확히 3번 돌고 끝납니다
+# 반복 리밋 확인: 절대 통과할 수 없는 기준을 주면 writer가 정확히 5번 돌고 끝납니다
 PASS_SCORE=11 npx tsx --env-file=.env.local scripts/run-graph.ts "주말 브런치 카페 추천" instagram
 ```
 
@@ -77,4 +77,4 @@ PASS_SCORE=11 npx tsx --env-file=.env.local scripts/run-graph.ts "주말 브런�
 
 CLI로 배포하려면 `npm i -g vercel && vercel && vercel env add ANTHROPIC_API_KEY && vercel --prod`를 실행합니다.
 
-> API 라우트는 `maxDuration = 120`초로 설정되어 있습니다. 다시 쓰기가 3번 일어나도 시간이 초과되지 않게 하려는 설정입니다.
+> API 라우트는 `maxDuration = 300`초로 설정되어 있습니다. 글쓰기 5회를 모두 돌면 블로그 기준 약 110초가 걸리므로, 시간이 초과되지 않게 넉넉히 잡은 값입니다.
