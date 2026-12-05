@@ -1,36 +1,77 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SNS 글 작성 도우미 (LangGraph.js + Claude)
 
-## Getting Started
+주제와 톤을 입력하면 **플랫폼(블로그 / 인스타그램 / 링크드인)별 작성 노드로 분기**해 글을 쓰고,
+**검토 노드**가 점수를 매깁니다. 기준(8점)에 못 미치면 피드백을 반영해 다시 쓰는데, 다시 쓰기는 **최대 3회**까지로 제한합니다.
+웹 화면에서 어떤 노드를 거쳤는지 실시간으로 볼 수 있습니다.
 
-First, run the development server:
+LLM이 추천하는 **추천 주제**를 누르면 주제란에 입력되고, "글 생성하기" 버튼으로 작성을 시작합니다. 추천 주제는 페이지를 열 때, 플랫폼을 바꿀 때, 글 하나를 다 썼을 때 새로 바뀝니다.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## 그래프 구조
+
+```mermaid
+flowchart LR
+    START((START)) --> router
+    router -- blog --> blog_writer
+    router -- instagram --> instagram_writer
+    router -- linkedin --> linkedin_writer
+    blog_writer --> reviewer
+    instagram_writer --> reviewer
+    linkedin_writer --> reviewer
+    reviewer -- "score < 8 && revision < 3" --> blog_writer & instagram_writer & linkedin_writer
+    reviewer -- "통과 또는 리밋 도달" --> finalize --> END((END))
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| 요구사항 | 구현 위치 |
+|---|---|
+| **노드 분기** | `router` → 플랫폼별 writer (`addConditionalEdges`), `reviewer` → 다시 쓰기 / 마무리 ([graph.ts](lib/graph/graph.ts)) |
+| **메시지 리듀서** | `messages: MessagesValue`에 `[요청, 초안1, 피드백1, 초안2, …]`가 쌓이고, writer는 이 대화를 보고 고쳐 씀 ([state.ts](lib/graph/state.ts)) |
+| **커스텀 리듀서** | `revision`: 합산 리듀서 (writer가 매번 `1` 반환), `trace`: 배열 이어붙이기 리듀서 |
+| **반복 리밋** | `routeAfterReview`에서 `revision >= MAX_REVISIONS(3)`이면 종료하고, 이중 안전장치로 `recursionLimit: 20`도 설정 |
+| **검토 노드** | `reviewer`가 구조화 출력(JSON Schema)으로 `{score, feedback}`를 반환 ([nodes.ts](lib/graph/nodes.ts)) |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+모델: 작성은 `claude-sonnet-5-5`, 라우터와 검토는 `claude-haiku-5-5`가 맡습니다. 환경변수로 바꿀 수 있습니다.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 폴더 구조
 
-## Learn More
+```
+lib/graph/
+  state.ts     State 정의 (리듀서)
+  nodes.ts     router / writer×3 / reviewer / finalize
+  graph.ts     노드·엣지 연결, 조건부 분기
+  prompts.ts   플랫폼별 프롬프트
+  config.ts    PASS_SCORE, MAX_REVISIONS, 모델명
+  input.ts     요청 검증(zod) → 그래프 입력 변환
+app/api/generate/route.ts   그래프 실행 결과를 NDJSON으로 스트리밍
+app/api/suggest/route.ts    추천 주제 4개 생성 (그래프 밖의 단발 LLM 호출)
+lib/suggest.ts              추천 프롬프트 (무작위 카테고리 + 계절 + 이미 본 주제 제외)
+components/                 입력 폼, 실행 타임라인, 결과 카드
+scripts/run-graph.ts        콘솔에서 그래프 단독 실행
+```
 
-To learn more about Next.js, take a look at the following resources:
+## 로컬 실행
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm install
+cp .env.local.example .env.local   # ANTHROPIC_API_KEY 입력
+npm run dev                        # http://localhost:3000
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+콘솔에서 그래프만 실행해 보기:
 
-## Deploy on Vercel
+```bash
+npx tsx --env-file=.env.local scripts/run-graph.ts "주니어 개발자의 첫 코드 리뷰" linkedin 전문적인
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+# 반복 리밋 확인: 절대 통과할 수 없는 기준을 주면 writer가 정확히 3번 돌고 끝납니다
+PASS_SCORE=11 npx tsx --env-file=.env.local scripts/run-graph.ts "주말 브런치 카페 추천" instagram
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Vercel 배포
+
+1. GitHub에 저장소를 만들고 push합니다.
+2. [vercel.com/new](https://vercel.com/new)에서 저장소를 Import합니다. Framework는 Next.js로 자동 인식됩니다.
+3. **Environment Variables**에 `ANTHROPIC_API_KEY`를 추가합니다. 필요하면 `PASS_SCORE`, `MAX_REVISIONS`, `WRITER_MODEL`, `FAST_MODEL`도 추가합니다.
+4. Deploy를 누릅니다.
+
+CLI로 배포하려면 `npm i -g vercel && vercel && vercel env add ANTHROPIC_API_KEY && vercel --prod`를 실행합니다.
+
+> API 라우트는 `maxDuration = 120`초로 설정되어 있습니다. 다시 쓰기가 3번 일어나도 시간이 초과되지 않게 하려는 설정입니다.
