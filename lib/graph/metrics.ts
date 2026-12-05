@@ -6,7 +6,7 @@ type Range = readonly [min: number, max: number];
 
 /** 플랫폼별 수치 기준. 작성 규칙 문구(prompts.ts)와 자동 측정이 같은 값을 쓴다. */
 export const LIMITS = {
-  blog: { chars: [800, 1200], headings: [2, 4] },
+  blog: { chars: [800, 1800], headings: [2, 4] },
   instagram: { chars: [0, 300], hashtags: [5, 10], emojis: [0, 3] },
   linkedin: { chars: [400, 700], hashtags: [0, 3], emojis: [0, 2] },
 } as const satisfies Record<Platform, { chars: Range; hashtags?: Range; emojis?: Range; headings?: Range }>;

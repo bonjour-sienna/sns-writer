@@ -58,6 +58,12 @@ function makeWriter(platform: Platform) {
       new SystemMessage(withToneGuide(WRITER_PROMPTS[platform], state.tone)),
       ...state.messages,
     ]);
+    // 생각 토큰까지 합쳐 한도에 걸리면 본문이 중간에 끊긴다. 잘린 초안을 검토·결과로 넘기지 않는다.
+    if (response.response_metadata?.stop_reason === "max_tokens") {
+      throw Object.assign(new Error("작성 모델이 토큰 한도에 걸려 초안이 중간에 끊겼습니다."), {
+        name: "DraftTruncatedError",
+      });
+    }
     const draft = response.text.trim();
     const attempt = state.revision + 1;
 

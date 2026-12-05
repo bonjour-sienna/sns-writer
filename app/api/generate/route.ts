@@ -124,6 +124,7 @@ function toUserMessage(err: unknown) {
   // 모델이 토큰 한도에 걸리는 등으로 검토 결과(JSON)를 끝까지 쓰지 못한 경우
   if ((err as { lc_error_code?: string })?.lc_error_code === "OUTPUT_PARSING_FAILURE")
     return "검토 결과를 읽지 못했습니다. 다시 시도해 주세요.";
+  if (name === "DraftTruncatedError") return "초안이 중간에 끊겨 생성을 멈췄습니다. 다시 시도해 주세요.";
   if (name === "AbortError") return "요청이 취소되었습니다.";
   return "글을 생성하는 중 오류가 발생했습니다.";
 }
